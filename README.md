@@ -1,0 +1,113 @@
+# Simulateur de diagnostic OBD-II sur bus CAN, avec validation automatisée
+
+> 🚧 **Projet en cours, pas encore terminé.** Recherches et cahier des charges : faits ✅ · Matériel : commandé ✅ · Développement : à venir.
+> L'avancement est mis à jour à chaque étape (voir [Avancement](#avancement) et [CHANGELOG.md](CHANGELOG.md)).
+
+Ce projet reproduit le **diagnostic embarqué d'une voiture**. Un calculateur moteur (ECU) répond aux requêtes **OBD-II** d'un outil de diagnostic, comme la « valise » d'un garagiste, sur un **bus CAN**. Un **banc de tests automatisés** vérifie que l'ECU respecte son cahier des charges, comme le fait un ingénieur validation chez un constructeur ou un équipementier.
+
+Le projet avance en deux phases :
+
+| Phase | Description | Statut |
+|---|---|---|
+| **1. SIL** *(Software-in-the-Loop)* | ECU et outil de diagnostic simulés en Python sur un bus CAN virtuel (`python-can`) | ⏳ À faire |
+| **2. HIL** *(Hardware-in-the-Loop)* | ECU embarqué sur un **ESP32** relié par un **vrai bus CAN** à un second ESP32 (outil de diagnostic), piloté par le même banc de tests | ⏳ À faire, matériel commandé |
+
+---
+
+## Architecture
+
+```
+ Phase 1 : SIL (tout sur le PC)
+
+  ┌────────────────────┐   requête ID 0x7DF    ┌──────────────┐   02 01 0D      ┌───────────────────┐
+  │ Outil de diagnostic│ ────────────────────▶ │ Bus CAN      │ ──────────────▶ │ ECU moteur simulé │
+  │ diag_tester.py     │ ◀──────────────────── │ virtuel      │ ◀────────────── │ ecu_simulator.py  │
+  └────────────────────┘   réponse ID 0x7E8    └──────────────┘   03 41 0D 32   └───────────────────┘
+            ▲                                                       (= 50 km/h)
+            │  pytest : tests/test_requirements.py (REQ-01 … REQ-07)
+
+ Phase 2 : HIL (vrai matériel)
+
+  PC (pytest) ──USB──▶ ESP32 n°2 (outil diag) ══ CAN-H / CAN-L ══ ESP32 n°1 (ECU moteur)
+                          + SN65HVD230                               + SN65HVD230
+                                                                     + potentiomètre / DHT11 (température)
+                                                                     + LED (voyant MIL) + buzzer
+```
+
+## Exemple de trame de diagnostic
+
+| Octet | Requête « vitesse ? » (ID `0x7DF`) | Réponse ECU (ID `0x7E8`) |
+|---|---|---|
+| 0 | `02` : 2 octets utiles (en-tête ISO-TP) | `03` : 3 octets utiles |
+| 1 | `01` : service 01, données temps réel | `41` : réponse positive (service + 0x40) |
+| 2 | `0D` : PID vitesse véhicule | `0D` : rappel du PID |
+| 3 | — | `32` : 0x32 = **50 km/h** |
+
+## Cahier des charges
+
+| ID | Exigence | Critère de validation | Statut |
+|---|---|---|---|
+| REQ-01 | L'ECU répond au service 01, PID 0x0D (vitesse) | Réponse `41 0D` sur `0x7E8` en moins de 100 ms, valeur correcte | ⏳ |
+| REQ-02 | L'ECU répond au PID 0x0C (régime moteur) | Valeur = ((A×256)+B)/4 | ⏳ |
+| REQ-03 | L'ECU répond au PID 0x05 (température liquide) | Valeur = A − 40 °C | ⏳ |
+| REQ-04 | Au-dessus de 110 °C, l'ECU enregistre le DTC **P0217** et allume le MIL | À 115 °C : DTC stocké et MIL allumé | ⏳ |
+| REQ-05 | Le service 03 renvoie les DTC stockés | Réponse `43 01 02 17` | ⏳ |
+| REQ-06 | Le service 04 efface les DTC et éteint le MIL | Réponse `44`, puis aucun DTC | ⏳ |
+| REQ-07 | Un PID non supporté est ignoré (SAE J1979) | Aucune réponse en 200 ms | ⏳ |
+
+Le détail (concept, vocabulaire, normes) est dans la fiche projet : [docs/Fiche_Projet_Diagnostic_CAN.pdf](docs/Fiche_Projet_Diagnostic_CAN.pdf).
+
+## Matériel (phase 2)
+
+| Composant | Rôle |
+|---|---|
+| 2 × ESP32 (contrôleur CAN intégré TWAI) | ECU moteur et outil de diagnostic |
+| 2 × transceiver CAN SN65HVD230 (3,3 V) | Interface physique CAN-H / CAN-L (ISO 11898-2) |
+| 2 × résistance 120 Ω | Terminaisons du bus (souvent déjà sur les modules) |
+| Potentiomètre 10 kΩ + DHT11 | Capteur de température moteur (simulé et réel) |
+| LED + 220 Ω, buzzer | Voyant moteur (MIL) et alerte de surchauffe |
+| Breadboard, fils, 2 câbles USB | Câblage et alimentation |
+
+## Normes de référence
+
+| Norme | Sujet | Utilisation dans le projet |
+|---|---|---|
+| **ISO 11898** | Bus CAN (liaison de données et couche physique) | Trames, arbitrage, transceivers |
+| **ISO 15765** | Diagnostic sur CAN, ISO-TP (partie 2), OBD sur CAN (partie 4) | IDs 0x7DF / 0x7E8, en-tête, padding |
+| **SAE J1979 / ISO 15031** | Services et PIDs OBD-II, codes défauts | Services 01, 03, 04 |
+| **ISO 14229 (UDS)** | Diagnostic constructeur | Évolution prévue |
+| **ISO 26262 / ASPICE** | Sécurité fonctionnelle, processus logiciel | Démarche : exigences, tests, traçabilité |
+
+*Projet d'apprentissage : il applique une démarche inspirée de ces normes. Il ne prétend pas en être conforme ni certifié.*
+
+## Technologies
+
+Python 3 · python-can · pytest · ESP32 (Arduino / ESP-IDF, driver TWAI) · Git
+
+## Avancement
+
+- [x] Recherches sur le CAN, l'OBD-II et les normes automobiles
+- [x] Cahier des charges (7 exigences) et fiche projet
+- [x] Choix et commande du matériel
+- [ ] **Phase 1 (SIL)** : protocole OBD-II en Python (`obd_protocol.py`)
+- [ ] Phase 1 : ECU moteur simulé (`ecu_simulator.py`)
+- [ ] Phase 1 : outil de diagnostic (`diag_tester.py`)
+- [ ] Phase 1 : tests automatisés REQ-01 à REQ-07, rapport et matrice de traçabilité
+- [ ] **Phase 2 (HIL)** : câblage du bus CAN entre les deux ESP32
+- [ ] Phase 2 : firmware ECU moteur sur ESP32 n°1
+- [ ] Phase 2 : firmware outil de diagnostic sur ESP32 n°2 (passerelle USB ↔ CAN)
+- [ ] Phase 2 : exécution des mêmes tests sur le matériel réel
+- [ ] Bonus : services UDS (ISO 14229), détection de trames suspectes
+
+## Structure du dépôt
+
+```
+diagnostic-can/
+├── README.md
+├── CHANGELOG.md                 journal d'avancement
+└── docs/
+    ├── Fiche_Projet_Diagnostic_CAN.pdf
+    └── generer_fiche_pdf.py     régénère la fiche (reportlab)
+```
+
+La structure s'enrichira au fil des étapes (`src/`, `tests/`, `firmware/`).
