@@ -12,6 +12,32 @@ import pytest
 
 from diag_tester import DiagTester
 from ecu_simulator import EngineEcu
+from requirement_report import RequirementReport
+from requirements_catalog import REQUIREMENTS
+
+
+# ---------------------------------------------------------------------------
+# Option --rapport et marqueur @pytest.mark.requirement("REQ-xx")
+# ---------------------------------------------------------------------------
+
+def pytest_addoption(parser):
+    parser.addoption("--rapport", action="store_true", default=False,
+                     help="génère le rapport de validation et la matrice de traçabilité")
+
+
+def pytest_configure(config):
+    if config.getoption("--rapport"):
+        config.pluginmanager.register(RequirementReport(config.rootpath), "requirement-report")
+
+
+def pytest_collection_modifyitems(items):
+    """Refuse un identifiant d'exigence qui n'existe pas (faute de frappe, exigence supprimée…)."""
+    for item in items:
+        for mark in item.iter_markers("requirement"):
+            if len(mark.args) != 1 or mark.args[0] not in REQUIREMENTS:
+                raise pytest.UsageError(
+                    f"{item.nodeid} : exigence inconnue {mark.args} "
+                    f"(exigences connues : {', '.join(REQUIREMENTS)})")
 
 
 @pytest.fixture

@@ -2,3 +2,8 @@
 # pytest trouve les modules de src/ et les tests de tests/
 pythonpath = ["src"]
 testpaths = ["tests"]
+# un marqueur mal orthographié devient une erreur, au lieu d'être ignoré
+addopts = "--strict-markers"
+markers = [
+    "requirement(id): exigence du cahier des charges vérifiée par ce test (ex. REQ-01)",
+]

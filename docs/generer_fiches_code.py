@@ -716,6 +716,183 @@ python -m pytest -v tests/test_diag_tester.py    # l'outil de diagnostic : 13 te
     build(out, "Fiche code : test_diag_tester.py", "Fiche code — tests/test_diag_tester.py", s)
 
 
+# ======================================================================
+# Fiche 7 : tests/test_requirements.py et tests/requirements_catalog.py
+# ======================================================================
+def fiche_test_requirements(out):
+    s = []
+    s += [P("Fiche code : tests/test_requirements.py et requirements_catalog.py", title),
+          P("Les tests de validation : prouver que l'ECU respecte chaque exigence du cahier des charges", sub),
+          Spacer(1, 4)]
+
+    s.append(P("1. À quoi servent ces fichiers ?", h))
+    s.append(P("Jusqu'ici, chaque fichier de code avait ses tests <b>unitaires</b> : ils vérifient que le code fait ce que le "
+               "développeur a voulu. Les tests de <b>validation</b> répondent à une autre question : <b>le produit fait-il ce que "
+               "le client a demandé ?</b> Chaque test est rattaché à une exigence du cahier des charges (REQ-01 à REQ-07). "
+               "C'est la partie droite du <b>cycle en V</b>, et le cœur du métier d'ingénieur validation."))
+    s.append(Spacer(1, 3))
+    s.append(table([
+        ["", "Tests unitaires (étapes précédentes)", "Tests de validation (ce fichier)"],
+        ["Question", "Le code est-il juste ?", "Le produit respecte-t-il le cahier des charges ?"],
+        ["Point de vue", "Développeur : on connaît le code (« boîte blanche »).", "Client / validation : on ne regarde que les entrées et sorties (« boîte noire »)."],
+        ["Accès à l'ECU", "Direct : " + m("ecu.handle_request(…)"), "Seulement par le bus CAN, avec l'outil de diagnostic. Exception : le voyant " + m("mil_on") + ", comme on regarderait la LED en phase 2."],
+        ["Rattachement", "À une fonction du code", "À une exigence : " + m("@requirement(\"REQ-04\")")],
+        ["Réutilisation en phase 2", "Non (le code ESP32 sera en C++)", "<b>Oui</b> : les mêmes tests, sur le vrai bus, contre le vrai ECU."],
+    ], [3.0 * cm, 6.6 * cm, 8.0 * cm]))
+
+    s.append(P("2. requirements_catalog.py : le cahier des charges en un seul endroit", h))
+    s.append(code('''
+REQUIREMENTS = {
+    "REQ-01": ("L'ECU répond au service 01, PID 0x0D (vitesse).",                 # l'exigence
+               "Réponse 41 0D sur l'ID 0x7E8 en moins de 100 ms, valeur correcte."),  # le critère
+    ...
+    "REQ-07": ("Un PID non supporté est ignoré (SAE J1979).",
+               "Aucune réponse dans un délai de 200 ms."),
+}
+'''))
+    s.append(Spacer(1, 3))
+    s.append(P("Un dictionnaire : la clé est l'identifiant, la valeur est un <b>tuple</b> (exigence, critère). Les tests, le contrôle "
+               "des marqueurs et le rapport lisent tous cette même source. Si une exigence change, on la modifie à un seul endroit.", small))
+
+    s.append(P("3. Le marqueur @requirement", h))
+    s.append(code('''
+requirement = pytest.mark.requirement          # raccourci
+
+@requirement("REQ-01")                        # ce test vérifie REQ-01
+@pytest.mark.parametrize("speed", [0, 50, 255])
+def test_req01_vitesse_en_moins_de_100_ms(diag, speed):
+    """Réponse 41 0D sur 0x7E8 en moins de 100 ms, valeur correcte."""
+    ecu, tester = diag
+    ecu.set_speed(speed)                      # on règle le « capteur »
+    assert tester.read_speed() == speed       # on lit par le bus, comme un garagiste
+    assert tester.last_response_ms < 100      # critère de temps de REQ-01
+'''))
+    s.append(Spacer(1, 3))
+    s.append(P("Un <b>marqueur</b> est une étiquette que pytest garde avec le test. Il ne change pas l'exécution, mais le plugin de "
+               "rapport le lit pour savoir quelle exigence chaque test vérifie. La <b>docstring</b> (le texte entre " + m('"""')
+               + ") rappelle le critère : elle apparaît dans le rapport HTML.", small))
+
+    s.append(P("4. Les 17 tests de validation", h))
+    s.append(table([
+        ["Exigence", "Test", "Cas testés", "Pourquoi ces cas ?"],
+        ["REQ-01", m("test_req01_vitesse_en_moins_de_100_ms"), "0, 50, 255 km/h", "Minimum, valeur typique, maximum d'un octet."],
+        ["REQ-02", m("test_req02_regime_moteur"), "0, 800, 3000, 16383,75 tr/min", "16383,75 = (255×256+255)/4, la plus grande valeur codable."],
+        ["REQ-03", m("test_req03_temperature_liquide"), "−40, 90, 215 °C", "Les deux bornes de la formule A − 40, et une valeur normale."],
+        ["REQ-04", m("test_req04_surchauffe_a_115_degres") + "<br/>" + m("test_req04_pas_de_surchauffe_a_110_degres"), "115 °C et 110 °C", "<b>Valeur limite</b> : juste au-dessus et juste au seuil."],
+        ["REQ-05", m("test_req05_service_03_renvoie_43_01_02_17"), "P0217 présent", "On vérifie les octets bruts " + m("43 01 02 17") + ", mot pour mot."],
+        ["REQ-06", m("test_req06_service_04_efface_dtc_et_mil"), "Effacement après surchauffe", "Réponse " + m("44") + ", plus de DTC, MIL éteint."],
+        ["REQ-07", m("test_req07_pid_non_supporte_aucune_reponse"), "PID 0x00, 0x42, 0xA6", "Trois PIDs que notre ECU ne gère pas : silence attendu."],
+    ], [1.6 * cm, 6.4 * cm, 3.8 * cm, 5.8 * cm]))
+
+    s.append(KeepTogether([P("5. Lancer les tests de validation", h), code('''
+python -m pytest -v tests/test_requirements.py     # seulement les 17 tests de validation
+python -m pytest -v -m requirement                 # tous les tests qui ont le marqueur « requirement »
+python -m pytest --rapport                         # tout le projet + rapport + matrice de traçabilité
+''')]))
+
+    s.append(P("6. Bonnes pratiques appliquées", h))
+    s.append(note(
+        "• <b>Un test = un comportement</b>, avec un nom qui dit ce qu'il vérifie et l'exigence qu'il couvre (" + m("test_req04_…") + ").<br/>"
+        "• <b>Chaque exigence a au moins un test.</b> Sinon, le rapport l'affiche « NON COUVERTE ».<br/>"
+        "• <b>Les valeurs attendues viennent du cahier des charges</b> (" + m("43 01 02 17") + ", 100 ms, 200 ms), pas du code.<br/>"
+        "• <b>Indépendance</b> : chaque test reçoit un ECU neuf (fixture " + m("diag") + ") ; l'ordre des tests n'a pas d'importance.",
+        TEAL, "#E8F4F5"))
+
+    build(out, "Fiche code : test_requirements.py", "Fiche code — tests/test_requirements.py", s)
+
+
+# ======================================================================
+# Fiche 8 : tests/requirement_report.py (+ conftest.py, pyproject.toml)
+# ======================================================================
+def fiche_rapport_validation(out):
+    s = []
+    s += [P("Fiche code : tests/requirement_report.py", title),
+          P("Le rapport de validation et la matrice de traçabilité, générés automatiquement", sub),
+          Spacer(1, 4)]
+
+    s.append(P("1. À quoi sert ce fichier ?", h))
+    s.append(P("C'est un <b>plugin pytest</b> : du code qui s'ajoute à pytest pour changer son comportement. Avec l'option "
+               + m("--rapport") + ", il observe l'exécution des tests et produit deux documents :"))
+    s.append(Spacer(1, 3))
+    s.append(table([
+        ["Fichier produit", "Contenu", "Versionné avec Git ?"],
+        [m("docs/traceability.md"), "La <b>matrice de traçabilité</b> : chaque exigence, ses tests et son verdict. Lisible directement sur GitHub et GitLab.",
+         "<b>Oui.</b> Elle ne contient ni date ni durée : elle change seulement si un résultat change. L'historique Git montre donc quand une exigence a été validée."],
+        [m("reports/rapport_exigences.html"), "Le <b>rapport de test</b> détaillé : date, versions, durée et message d'erreur de chaque test.",
+         "<b>Non</b> (" + m("reports/") + " est dans " + m(".gitignore") + "). Il change à chaque exécution : on le régénère quand on en a besoin."],
+    ], [4.6 * cm, 6.5 * cm, 6.5 * cm]))
+
+    s.append(P("2. Comment le plugin s'active", h))
+    s.append(code('''
+# tests/conftest.py
+def pytest_addoption(parser):                       # ajoute l'option --rapport à pytest
+    parser.addoption("--rapport", action="store_true", help="…")
+
+def pytest_configure(config):                       # au démarrage de pytest
+    if config.getoption("--rapport"):
+        config.pluginmanager.register(RequirementReport(config.rootpath), "requirement-report")
+'''))
+
+    s.append(P("3. Les hooks : pytest prévient le plugin à chaque étape", h))
+    s.append(P("Un <b>hook</b> (crochet) est une méthode avec un nom précis. pytest l'appelle automatiquement au bon moment."))
+    s.append(Spacer(1, 3))
+    s.append(table([
+        ["Moment", "Hook", "Ce que fait le plugin"],
+        ["1. Les tests sont trouvés", m("pytest_collection_finish(session)"), "Lit le marqueur " + m("requirement") + " de chaque test et le note dans " + m("self.tests") + "."],
+        ["2. Un test vient de s'exécuter", m("pytest_runtest_logreport(report)"), "Note le résultat (réussi, échoué, ignoré), la durée et le message d'erreur."],
+        ["3. Tous les tests sont finis", m("pytest_sessionfinish(session)"), "Calcule le verdict de chaque exigence et écrit les deux fichiers."],
+        ["4. Affichage du bilan", m("pytest_terminal_summary(…)"), "Affiche le tableau « Validation du cahier des charges » dans le terminal."],
+    ], [3.8 * cm, 5.6 * cm, 8.2 * cm]))
+
+    s.append(P("4. Les règles de verdict (méthode requirement_rows)", h))
+    s.append(table([
+        ["Situation", "Verdict", "Signification"],
+        ["Aucun test ne porte cette exigence", "NON COUVERTE", "Trou dans la validation : il faut écrire un test."],
+        ["Au moins un test a échoué", "ÉCHEC", "L'ECU ne respecte pas l'exigence : c'est un défaut à corriger."],
+        ["Tous les tests ont réussi", "VALIDÉE", "L'exigence est prouvée par les tests, à ce niveau (SIL)."],
+        ["Tests ignorés ou non lancés", "NON EXÉCUTÉE", "On ne peut pas conclure : relancer tous les tests."],
+    ], [5.4 * cm, 3.4 * cm, 8.8 * cm]))
+
+    s.append(KeepTogether([P("5. Ce qu'on voit dans le terminal", h), code('''
+python -m pytest --rapport
+...
+====================== Validation du cahier des charges ======================
+REQ-01  VALIDÉE       3/3 tests   L'ECU répond au service 01, PID 0x0D (vitesse).
+REQ-04  VALIDÉE       2/2 tests   Au-dessus de 110 °C, l'ECU enregistre le DTC P0217 et allume le MIL.
+...
+Bilan : 7/7 exigences validées
+Matrice  : docs/traceability.md
+Rapport  : reports/rapport_exigences.html
+''')]))
+
+    s.append(P("6. Deux protections contre les erreurs de frappe", h))
+    s.append(table([
+        ["Erreur", "Protection", "Message affiché"],
+        [m("@pytest.mark.requirment(…)") + " (faute dans le nom)", m("--strict-markers") + " dans " + m("pyproject.toml") + ", avec la liste des marqueurs autorisés.",
+         m("'requirment' not found in `markers`")],
+        [m("@requirement(\"REQ-99\")") + " (exigence inconnue)", m("pytest_collection_modifyitems") + " dans " + m("conftest.py") + " compare avec " + m("REQUIREMENTS") + ".",
+         m("exigence inconnue ('REQ-99',)")],
+    ], [4.6 * cm, 6.5 * cm, 6.5 * cm]))
+    s.append(Spacer(1, 3))
+    s.append(P("Sans ces protections, un test mal étiqueté serait exécuté mais <b>ne compterait pour aucune exigence</b>, et personne ne "
+               "le verrait. En validation, une erreur silencieuse est pire qu'une erreur visible.", small))
+
+    s.append(P("7. Pour aller plus loin : le format JUnit XML", h))
+    s.append(P("Les outils d'intégration continue (Jenkins, GitLab CI, GitHub Actions) lisent un format standard, intégré à pytest : "
+               + m("python -m pytest --junitxml=reports/junit.xml") + ". On peut combiner les deux options : "
+               + m("python -m pytest --rapport --junitxml=reports/junit.xml") + "."))
+
+    s.append(P("8. Exercice (5 minutes) : voir un échec dans le rapport", h))
+    s.append(note(
+        "1. Dans " + m("src/ecu_simulator.py") + ", méthode " + m("_check_overheat()") + ", remplace " + m("&gt;") + " par " + m("&gt;=") + ".<br/>"
+        "2. Lance " + m("python -m pytest --rapport tests/test_requirements.py") + " : le terminal affiche " + m("REQ-04  ÉCHEC  1/2 tests") + ".<br/>"
+        "3. Ouvre " + m("reports/rapport_exigences.html") + " dans ton navigateur : le test en échec et son message " + m("assert ['P0217'] == []") + " sont en rouge.<br/>"
+        "4. Annule avec " + m("git checkout -- src/ecu_simulator.py") + ", puis relance " + m("python -m pytest --rapport") + " : 7/7 exigences validées.<br/>"
+        "Attention : à l'étape 2, " + m("docs/traceability.md") + " affiche « ÉCHEC ». L'étape 4 la remet à jour : ne la commite pas entre les deux."))
+
+    build(out, "Fiche code : requirement_report.py", "Fiche code — tests/requirement_report.py", s)
+
+
 if __name__ == "__main__":
     out_dir = Path(__file__).parent / "fiches"
     out_dir.mkdir(exist_ok=True)
@@ -725,4 +902,6 @@ if __name__ == "__main__":
     fiche_test_ecu_simulator(out_dir / "Fiche_test_ecu_simulator.pdf")
     fiche_diag_tester(out_dir / "Fiche_diag_tester.pdf")
     fiche_test_diag_tester(out_dir / "Fiche_test_diag_tester.pdf")
+    fiche_test_requirements(out_dir / "Fiche_test_requirements.pdf")
+    fiche_rapport_validation(out_dir / "Fiche_rapport_validation.pdf")
     print("Fiches générées dans", out_dir)
