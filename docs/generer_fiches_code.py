@@ -5,6 +5,7 @@ Lancer :  python docs/generer_fiches_code.py
 """
 from pathlib import Path
 
+from reportlab import rl_config
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
@@ -14,6 +15,10 @@ from reportlab.pdfbase.pdfmetrics import registerFontFamily
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (KeepTogether, Paragraph, Preformatted, SimpleDocTemplate,
                                 Spacer, Table, TableStyle)
+
+# PDF identiques d'une génération à l'autre (pas de date interne) :
+# Git ne voit un changement que si le contenu change vraiment.
+rl_config.invariant = 1
 
 # ---------------------------------------------------------------- styles
 F = "C:/Windows/Fonts/"
@@ -314,9 +319,222 @@ tests/test_obd_protocol.py::test_dtc_aller_retour[P0217-02 17] PASSED           
     build(out, "Fiche code : test_obd_protocol.py", "Fiche code — tests/test_obd_protocol.py", s)
 
 
+# ======================================================================
+# Fiche 3 : src/ecu_simulator.py
+# ======================================================================
+def fiche_ecu_simulator(out):
+    s = []
+    s += [P("Fiche code : src/ecu_simulator.py", title),
+          P("Le calculateur moteur (ECU) simulé, branché sur un bus CAN virtuel", sub),
+          Spacer(1, 4)]
+
+    s.append(P("1. À quoi sert ce fichier ?", h))
+    s.append(P(
+        "Il joue le rôle du <b>calculateur moteur d'une voiture</b>. Il garde en mémoire l'état du moteur (vitesse, régime, "
+        "température), <b>écoute le bus CAN</b>, répond aux requêtes OBD-II de l'outil de diagnostic et <b>surveille la "
+        "surchauffe</b>. Toutes les règles du protocole (format des trames, formules, codes défauts) viennent de "
+        + m("obd_protocol.py") + " : ce fichier contient seulement le <b>comportement</b> du calculateur. "
+        "En phase 2, ce même comportement sera réécrit en C++ sur l'ESP32 n°1."))
+
+    s.append(P("2. Le chemin d'une requête dans l'ECU", h))
+    s.append(table([
+        ["Étape", "Qui ?", "Ce qui se passe"],
+        ["1", "Outil de diagnostic", "Envoie " + m("02 01 0D 55 55 55 55 55") + " sur l'ID " + m("0x7DF") + " (« vitesse ? »)."],
+        ["2", m("can.Notifier") + " (python-can)", "Un thread lit le bus en continu et appelle " + m("on_message_received(msg)") + "."],
+        ["3", m("on_message_received()"), "Filtre : l'ID n'est pas " + m("0x7DF") + " ? La trame ne nous concerne pas, on l'ignore."],
+        ["4", m("handle_request()"), "Décode la requête avec " + m("obd.parse_request()") + ", choisit la réponse selon le service et le PID."],
+        ["5", m("obd.build_pid_response()"), "Fabrique " + m("03 41 0D 32 55 55 55 55") + " (50 km/h)."],
+        ["6", m("bus.send()"), "Envoie la réponse sur l'ID " + m("0x7E8") + ". Si la réponse est " + m("None") + ", l'ECU se tait (REQ-07)."],
+    ], [1.3 * cm, 4.4 * cm, 11.9 * cm]))
+
+    s.append(P("3. Organisation du fichier", h))
+    s.append(table([
+        ["Partie", "Méthodes", "Rôle"],
+        ["Création", m("__init__()"), "Crée l'ECU avec son bus et l'état initial du moteur : " + m("speed_kmh") + ", "
+         + m("rpm") + ", " + m("coolant_temp_c") + ", " + m("dtcs") + " (liste des codes défauts), " + m("mil_on") + " (voyant)."],
+        ["1. État du moteur", m("set_speed()") + ", " + m("set_rpm()") + ", " + m("set_coolant_temp()"),
+         "Simulent les capteurs. Chaque nouvelle température déclenche " + m("_check_overheat()") + "."],
+        ["2. Logique", m("handle_request()"), "Le cœur de l'ECU : 8 octets de requête en entrée, 8 octets de réponse (ou " + m("None") + ") en sortie. Pas de bus : facile à tester."],
+        ["3. Bus CAN", m("on_message_received()") + ", " + m("start()") + ", " + m("stop()"), "Branchent la logique sur le bus python-can."],
+        ["Démonstration", m("demo()"), "Un ECU et un testeur sur le même bus virtuel, avec un scénario complet."],
+    ], [3.0 * cm, 5.6 * cm, 9.0 * cm]))
+
+    s.append(P("4. Les décisions de handle_request()", h))
+    s.append(table([
+        ["Requête reçue", "Réponse de l'ECU", "Exigence"],
+        ["Service 01, PID 0x0D / 0x0C / 0x05", "La valeur actuelle : " + m("41 0D 32") + ", " + m("41 0C 2E E0") + ", " + m("41 05 82"), "REQ-01, 02, 03"],
+        ["Service 03", m("43") + " + nombre de DTC + les DTC, par ex. " + m("43 01 02 17"), "REQ-05"],
+        ["Service 04", "Efface les DTC, éteint le MIL, répond " + m("44"), "REQ-06"],
+        ["Service 01 avec un autre PID, autre service, trame invalide", "Rien (" + m("None") + ")", "REQ-07"],
+    ], [6.2 * cm, 8.6 * cm, 2.8 * cm]))
+
+    s.append(P("5. La surveillance de surchauffe (REQ-04)", h))
+    s.append(table([
+        ["Événement", "dtcs", "mil_on", "Explication"],
+        ["Démarrage à 90 °C", m("[]"), m("False"), "Tout va bien."],
+        [m("set_coolant_temp(110)"), m("[]"), m("False"), "110 °C n'est <b>pas</b> une surchauffe : la règle est « strictement au-dessus de 110 »."],
+        [m("set_coolant_temp(115)"), m("[\"P0217\"]"), m("True"), "Surchauffe : le DTC est stocké, le voyant s'allume, un message " + m("WARNING") + " s'affiche."],
+        [m("set_coolant_temp(120)"), m("[\"P0217\"]"), m("True"), "Le DTC est déjà là : il n'est pas ajouté deux fois."],
+        ["Service 04 (effacement)", m("[]"), m("False"), "Le garagiste efface le défaut."],
+        [m("set_coolant_temp(116)"), m("[\"P0217\"]"), m("True"), "Toujours trop chaud : le défaut revient à la mesure suivante, comme dans une vraie voiture."],
+    ], [3.9 * cm, 2.3 * cm, 1.5 * cm, 9.9 * cm]))
+
+    s.append(P("6. Le branchement sur python-can", h))
+    s.append(code('''
+bus = can.Bus(interface="virtual", channel="obd-demo")   # bus CAN simulé, dans le même programme
+ecu = EngineEcu(bus, speed_kmh=50, rpm=3000, coolant_temp_c=90)
+ecu.start()      # can.Notifier(bus, [ecu.on_message_received], timeout=0.1) : écoute en arrière-plan
+...              # l'ECU répond tout seul aux requêtes
+ecu.stop()       # arrête le thread d'écoute
+bus.shutdown()   # ferme le bus
+'''))
+    s.append(Spacer(1, 3))
+    s.append(P("Deux objets " + m("can.Bus") + " ouverts sur le même " + m("channel") + " virtuel se voient, comme deux calculateurs "
+               "branchés sur le même câble. Une trame envoyée n'est pas reçue par celui qui l'envoie. "
+               "Un " + m("can.Message") + " contient l'identifiant (" + m("arbitration_id") + "), les données (" + m("data")
+               + ") et le type d'identifiant (" + m("is_extended_id=False") + " : 11 bits, comme en OBD-II).", small))
+
+    s.append(P("7. Notions Python utilisées", h))
+    s.append(table([
+        ["Notion", "Où ?", "Explication"],
+        [m("class") + ", " + m("self"), "EngineEcu", "Une <b>classe</b> regroupe des données (l'état du moteur) et les fonctions qui les utilisent (méthodes). " + m("self") + " désigne l'objet lui-même."],
+        [m("_check_overheat"), "section 1", "Le " + m("_") + " au début du nom signifie « usage interne » : on ne l'appelle pas depuis l'extérieur."],
+        [m("threading.Lock") + ", " + m("with"), m("self._lock"), "Le Notifier tourne dans un <b>autre thread</b>. Le verrou empêche de lire l'état pendant qu'un autre thread le modifie."],
+        [m("try / except"), m("handle_request()"), "Une trame invalide lève " + m("ObdError") + " : on l'attrape et on ne répond rien, au lieu de planter l'ECU."],
+        [m("dict"), m("values = {pid: …}"), "Associe chaque PID à sa valeur. " + m("pid not in values") + " détecte un PID non supporté."],
+        [m("logging"), m("log.info(…)"), "Affiche les trames reçues et envoyées, avec un niveau (" + m("INFO") + ", " + m("WARNING") + ")."],
+        [m("if __name__ == \"__main__\""), "fin du fichier", "La démo se lance seulement si on exécute le fichier, pas quand on l'importe dans les tests."],
+    ], [3.9 * cm, 3.1 * cm, 10.6 * cm]))
+
+    s.append(KeepTogether([P("8. Lancer la démonstration", h), code('''
+python src/ecu_simulator.py
+
+ECU     Requête  7DF : 02 01 0D 55 55 55 55 55
+ECU     Réponse  7E8 : 03 41 0D 32 55 55 55 55        -> valeur décodée : 50
+ECU     Surchauffe (115 °C) : DTC P0217 stocké, MIL allumé
+ECU     Requête  7DF : 01 03 55 55 55 55 55 55
+ECU     Réponse  7E8 : 04 43 01 02 17 55 55 55        -> DTC : ['P0217']
+ECU     Requête  7DF : 02 01 42 55 55 55 55 55
+ECU     Pas de réponse (requête non supportée)
+''')]))
+
+    s.append(P("9. Un bug rencontré pendant le développement", h))
+    s.append(note(
+        "Au début, " + m("EngineEcu") + " héritait de la classe " + m("can.Listener") + " de python-can. Or " + m("can.Listener")
+        + " a déjà une méthode " + m("stop()") + ", que le Notifier appelle quand il s'arrête. Notre " + m("stop()")
+        + " la <b>remplaçait</b> et rappelait le Notifier, qui rappelait " + m("stop()") + "… : une <b>récursion infinie</b> "
+        "(" + m("RecursionError") + "). <b>Correction :</b> ne plus hériter de " + m("can.Listener") + " et donner directement la "
+        "fonction " + m("self.on_message_received") + " au Notifier. <b>Leçon :</b> quand on hérite d'une classe, attention à ne pas "
+        "écraser une de ses méthodes sans le vouloir.", TEAL, "#E8F4F5"))
+
+    s.append(P("10. Limites (évolutions possibles)", h))
+    s.append(P("• L'ECU répond seulement à l'adresse fonctionnelle " + m("0x7DF") + ", pas à l'adresse physique " + m("0x7E0") + ".<br/>"
+               "• Le PID " + m("0x00") + " (liste des PIDs supportés), obligatoire dans SAE J1979, n'est pas géré.<br/>"
+               "• Le bus " + m("virtual") + " fonctionne à l'intérieur d'un seul programme : l'ECU et le testeur tournent ensemble. "
+               "Le vrai bus entre deux machines viendra en phase 2 avec les ESP32.", small))
+
+    build(out, "Fiche code : ecu_simulator.py", "Fiche code — src/ecu_simulator.py", s)
+
+
+# ======================================================================
+# Fiche 4 : tests/test_ecu_simulator.py
+# ======================================================================
+def fiche_test_ecu_simulator(out):
+    s = []
+    s += [P("Fiche code : tests/test_ecu_simulator.py", title),
+          P("Tester l'ECU simulé : sa logique seule, puis branché sur un bus CAN virtuel", sub),
+          Spacer(1, 4)]
+
+    s.append(P("1. À quoi sert ce fichier ?", h))
+    s.append(P(
+        "Il vérifie que l'ECU simulé se comporte comme le demande le cahier des charges. Les 21 tests sont rangés en "
+        "<b>deux niveaux</b>, comme dans l'industrie :"))
+    s.append(Spacer(1, 3))
+    s.append(table([
+        ["Niveau", "Ce qu'on teste", "Avantage", "Tests"],
+        ["<b>A. Test unitaire</b>", m("handle_request()") + " et la surchauffe, <b>sans bus</b>.", "Très rapide, et en cas d'échec on sait exactement quelle règle est fausse.", "17"],
+        ["<b>B. Test d'intégration</b>", "L'ECU <b>branché sur un bus CAN virtuel</b>, interrogé par un testeur.", "Vérifie aussi le thread d'écoute, l'identifiant 0x7E8 et le temps de réponse.", "4"],
+    ], [3.4 * cm, 5.6 * cm, 7.3 * cm, 1.3 * cm]))
+
+    s.append(P("2. Les fixtures pytest : préparer et ranger", h))
+    s.append(P("Une <b>fixture</b> est une fonction qui prépare ce dont un test a besoin. Il suffit de mettre son nom en paramètre du test : "
+               "pytest l'appelle automatiquement et donne le résultat au test."))
+    s.append(Spacer(1, 3))
+    s.append(code('''
+@pytest.fixture
+def bench():
+    channel = f"test-{uuid.uuid4()}"                      # nom de canal unique pour chaque test
+    ecu_bus = can.Bus(interface="virtual", channel=channel)
+    tester_bus = can.Bus(interface="virtual", channel=channel)
+    engine = EngineEcu(ecu_bus, speed_kmh=50, rpm=3000, coolant_temp_c=90)
+    engine.start()
+    yield engine, tester_bus      # <- le test s'exécute ici
+    engine.stop()                 # <- rangement, même si le test a échoué
+    ecu_bus.shutdown()
+    tester_bus.shutdown()
+
+def test_pid_non_supporte_aucune_reponse_en_200_ms(bench):    # pytest fournit « bench »
+    engine, tester = bench
+'''))
+    s.append(Spacer(1, 3))
+    s.append(P("• " + m("yield") + " coupe la fixture en deux : avant = <b>préparation</b> (setup), après = <b>rangement</b> (teardown).<br/>"
+               "• " + m("uuid.uuid4()") + " génère un identifiant unique : chaque test a son propre bus, les tests ne se gênent pas.<br/>"
+               "• La fixture " + m("ecu") + " est plus simple : un ECU avec " + m("bus=None") + ", suffisant pour la logique seule.", small))
+
+    s.append(P("3. Ce que vérifient les 21 tests", h))
+    s.append(table([
+        ["Groupe", "Tests", "Ce qui est vérifié", "Exigences"],
+        ["Lecture des valeurs", "4", "Vitesse, régime, température ; la réponse suit l'état du moteur (120 km/h après " + m("set_speed(120)") + ").", "REQ-01 à 03"],
+        ["Surchauffe et DTC", "8", "Aucun DTC au démarrage ; P0217 et MIL à 115 °C ; rien à 110 °C ; DTC stocké une seule fois ; "
+         "ECU démarré déjà chaud ; service 03 ; service 04 ; retour du défaut si la surchauffe continue.", "REQ-04, 05, 06"],
+        ["Requêtes ignorées", "5", "PID 0x42, PID 0x00, service 01 sans PID, service 09, trame invalide : réponse " + m("None") + ".", "REQ-07"],
+        ["Sur le bus virtuel", "4", "Réponse sur 0x7E8 en moins de 100 ms ; silence pendant 200 ms pour un PID inconnu ; trame d'un autre "
+         "ID ignorée ; scénario complet surchauffe → lecture → effacement.", "REQ-01, 04 à 07"],
+    ], [3.1 * cm, 1.2 * cm, 10.7 * cm, 2.6 * cm]))
+
+    s.append(KeepTogether([P("4. Un test décortiqué : le temps de réponse (REQ-01)", h), code('''
+def test_reponse_sur_0x7E8_en_moins_de_100_ms(bench):
+    engine, tester = bench
+    start = time.perf_counter()                        # chronomètre précis
+    send(tester, obd.build_request(0x01, 0x0D))        # « vitesse ? »
+    reply = tester.recv(timeout=1.0)                   # attend au plus 1 s
+    elapsed_ms = (time.perf_counter() - start) * 1000
+    assert reply is not None, "l'ECU n'a pas répondu"  # message affiché si le test échoue
+    assert reply.arbitration_id == obd.ECU_RESPONSE_ID # bon identifiant : 0x7E8
+    assert bytes(reply.data) == frame("03 41 0D 32 55 55 55 55")
+    assert elapsed_ms < 100                            # critère de REQ-01
+'''), Spacer(1, 3),
+        P("<b>Tester un silence :</b> pour REQ-07, on vérifie " + m("tester.recv(timeout=0.2) is None") + " : si aucune trame n'arrive "
+          "en 200 ms, " + m("recv") + " renvoie " + m("None") + ". C'est exactement le critère du cahier des charges.", small)]))
+
+    s.append(P("5. Les valeurs limites", h))
+    s.append(P("La règle de REQ-04 est « au-dessus de 110 °C ». L'erreur la plus fréquente est de confondre " + m("&gt;") + " et "
+               + m("&gt;=") + ". On teste donc <b>juste à la limite</b> (110 °C : pas de défaut) et <b>juste au-dessus</b> (115 °C : défaut). "
+               "Cette technique s'appelle l'<b>analyse des valeurs limites</b>. Elle fait partie des bases du test logiciel "
+               "(programme ISTQB) et revient souvent en entretien pour un poste en validation."))
+
+    s.append(P("6. Lancer les tests", h))
+    s.append(code('''
+python -m pytest -v                                  # tous les tests du projet (66)
+python -m pytest -v tests/test_ecu_simulator.py      # seulement ceux de l'ECU (21)
+python -m pytest -v -k surchauffe                    # seulement ceux dont le nom contient « surchauffe »
+'''))
+
+    s.append(P("7. Exercice (5 minutes)", h))
+    s.append(note(
+        "1. Dans " + m("src/ecu_simulator.py") + ", méthode " + m("_check_overheat()") + ", remplace " + m("&gt;") + " par " + m("&gt;=") + ".<br/>"
+        "2. Lance " + m("python -m pytest -v -k 110") + " : le test " + m("test_110_degres_n_est_pas_une_surchauffe") + " passe en <b>FAILED</b>.<br/>"
+        "3. Annule ta modification avec Git : " + m("git checkout -- src/ecu_simulator.py") + ", puis relance : <b>PASSED</b>.<br/>"
+        "Le test de valeur limite a attrapé une erreur d'un seul caractère."))
+
+    build(out, "Fiche code : test_ecu_simulator.py", "Fiche code — tests/test_ecu_simulator.py", s)
+
+
 if __name__ == "__main__":
     out_dir = Path(__file__).parent / "fiches"
     out_dir.mkdir(exist_ok=True)
     fiche_obd_protocol(out_dir / "Fiche_obd_protocol.pdf")
     fiche_test_obd_protocol(out_dir / "Fiche_test_obd_protocol.pdf")
+    fiche_ecu_simulator(out_dir / "Fiche_ecu_simulator.pdf")
+    fiche_test_ecu_simulator(out_dir / "Fiche_test_ecu_simulator.pdf")
     print("Fiches générées dans", out_dir)

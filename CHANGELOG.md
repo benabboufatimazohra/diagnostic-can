@@ -2,6 +2,18 @@
 
 Chaque étape du projet est notée ici, de la plus récente à la plus ancienne.
 
+## 2026-12-17 : Phase 1, ECU moteur simulé ✅
+
+- `src/ecu_simulator.py` : classe `EngineEcu`, qui écoute le bus CAN virtuel (python-can, `can.Notifier`) et répond aux services 01, 03 et 04.
+- Surveillance de surchauffe : au-dessus de 110 °C, DTC P0217 stocké et voyant MIL allumé (REQ-04).
+- Démonstration : `python src/ecu_simulator.py`.
+- `tests/test_ecu_simulator.py` : 21 tests (17 sur la logique seule, 4 sur le bus virtuel, dont le temps de réponse < 100 ms). Au total : 66 tests réussis.
+- Bug corrigé pendant le développement : récursion infinie à l'arrêt, causée par l'héritage de `can.Listener`.
+- Fiches PDF de l'ECU et de ses tests. Les PDF sont maintenant générés de façon identique à chaque fois.
+- Travail fait sur la branche `feature/ecu-simulator`.
+
+**Prochaine étape :** l'outil de diagnostic (`diag_tester.py`).
+
 ## 2026-12-16 : Phase 1, protocole OBD-II ✅
 
 - `src/obd_protocol.py` : construction et lecture des trames OBD-II (services 01, 03, 04), formules des PIDs 0x0D, 0x0C, 0x05, codage des DTC.
