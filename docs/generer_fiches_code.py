@@ -248,7 +248,7 @@ def fiche_test_obd_protocol(out):
     s.append(code('''
 py -m venv .venv                      # 1. crée un environnement Python isolé dans .venv/
 .venv\\Scripts\\Activate.ps1            # 2. l'active : (.venv) apparaît au début de la ligne
-pip install -r requirements.txt       # 3. installe python-can, pytest et reportlab
+pip install -r requirements.txt       # 3. installe python-can et pytest
 python -m pytest -v                   # 4. lance les tests
 '''))
     s.append(Spacer(1, 3))
@@ -893,6 +893,92 @@ Rapport  : reports/rapport_exigences.html
     build(out, "Fiche code : requirement_report.py", "Fiche code — tests/requirement_report.py", s)
 
 
+# ======================================================================
+# Fiche 9 : .github/workflows/tests.yml et .gitlab-ci.yml
+# ======================================================================
+def fiche_integration_continue(out):
+    s = []
+    s += [P("Fiche code : .github/workflows/tests.yml et .gitlab-ci.yml", title),
+          P("L'intégration continue : les tests se lancent tout seuls à chaque git push", sub),
+          Spacer(1, 4)]
+
+    s.append(P("1. À quoi servent ces fichiers ?", h))
+    s.append(P("Jusqu'ici, les tests tournaient seulement sur ton PC, quand tu pensais à les lancer. Avec l'<b>intégration continue</b> "
+               "(CI, <i>Continuous Integration</i>), GitHub et GitLab lancent <b>automatiquement</b> les 96 tests sur des machines neuves "
+               "à chaque " + m("git push") + ". Résultat : une coche verte ou une croix rouge sur chaque commit, et un "
+               "<b>badge</b> dans le README. Ça règle le problème du « ça marche sur ma machine » : si les tests passent sur une machine "
+               "vierge, le projet s'installe vraiment avec " + m("requirements.txt") + ". Dans l'automobile, chaque modification du "
+               "logiciel d'un calculateur passe ainsi par un banc de tests automatique avant d'être acceptée."))
+
+    s.append(P("2. Ce qui se passe après un git push", h))
+    s.append(table([
+        ["Étape", "Où ?", "Ce qui se passe"],
+        ["1", "Ton PC", m("git push origin main") + " envoie tes commits."],
+        ["2", "GitHub", "Voit le fichier " + m(".github/workflows/tests.yml") + " et démarre 4 machines virtuelles (la « matrice »)."],
+        ["3", "Chaque machine", "Récupère le code, installe Python et les dépendances, lance les tests, vérifie la matrice de traçabilité."],
+        ["4", "Onglet Actions", "Affiche le résultat (vert ou rouge) de chaque machine, le résumé avec la matrice, et le rapport à télécharger."],
+        ["5", "README", "Le badge « Tests passing » (vert) ou « failing » (rouge) se met à jour. GitHub t'envoie un e-mail en cas d'échec."],
+    ], [1.3 * cm, 3.0 * cm, 13.3 * cm]))
+
+    s.append(P("3. Le fichier GitHub Actions, ligne par ligne", h))
+    s.append(table([
+        ["Clé YAML", "Valeur dans le projet", "Signification"],
+        [m("on:"), m("push") + ", " + m("pull_request") + ", " + m("workflow_dispatch"), "<b>Quand</b> lancer : à chaque push, à chaque pull request, ou à la main avec le bouton « Run workflow »."],
+        [m("runs-on:"), m("ubuntu-latest") + ", " + m("windows-latest"), "Le <b>système</b> de la machine virtuelle."],
+        [m("strategy: matrix:"), "2 systèmes × 2 versions de Python", "La <b>matrice</b> : GitHub lance une machine par combinaison, soit 4 exécutions. " + m("3.x") + " = la dernière version stable."],
+        [m("fail-fast: false"), "", "Si une machine échoue, les autres continuent : on voit toutes les combinaisons qui posent problème."],
+        [m("env: PYTHONUTF8"), m("\"1\""), "Force l'UTF-8 pour que les accents et « °C » s'affichent bien, même sous Windows."],
+        [m("uses:"), m("actions/checkout@v4") + "…", "Utilise une <b>action</b> toute faite : récupérer le code, installer Python, conserver un fichier."],
+        [m("run:"), m("python -m pytest -v --rapport …"), "Lance une <b>commande</b>, exactement comme dans ton terminal."],
+        [m("if: always()"), "3 dernières étapes", "Exécute l'étape <b>même si les tests ont échoué</b> : c'est justement là qu'on a besoin du rapport."],
+    ], [3.4 * cm, 5.4 * cm, 8.8 * cm]))
+
+    s.append(P("4. Les étapes de chaque machine", h))
+    s.append(table([
+        ["Étape (name)", "Rôle"],
+        ["Récupérer le code", "Télécharge le dépôt sur la machine neuve."],
+        ["Installer Python", "Installe la bonne version, avec un cache pour que " + m("pip") + " aille plus vite la fois suivante."],
+        ["Installer les dépendances", m("pip install -r requirements.txt") + " : seulement python-can et pytest (" + m("reportlab") + ", qui sert aux PDF, est dans " + m("requirements-docs.txt") + ")."],
+        ["Lancer les 96 tests + rapport", m("--rapport") + " produit la matrice et le rapport HTML ; " + m("--junitxml") + " produit le format standard des outils de CI."],
+        ["Vérifier la matrice", m("git diff --exit-code docs/traceability.md") + " échoue si la matrice générée est différente de celle du dépôt, par exemple si tu as oublié de la régénérer avant de commiter."],
+        ["Afficher la matrice", "Copie la matrice dans le <b>résumé</b> de l'exécution, visible directement dans l'onglet Actions."],
+        ["Conserver le rapport", "Garde le dossier " + m("reports/") + " (HTML + JUnit XML), téléchargeable depuis la page de l'exécution."],
+    ], [4.4 * cm, 13.2 * cm]))
+
+    s.append(KeepTogether([P("5. Le même travail sur GitLab : .gitlab-ci.yml", h), table([
+        ["Idée", "GitHub Actions", "GitLab CI"],
+        ["Emplacement", m(".github/workflows/tests.yml"), m(".gitlab-ci.yml") + " (à la racine)"],
+        ["Machine", m("runs-on: ubuntu-latest"), m("image: python:3.13") + " (un conteneur Docker où Python est déjà installé)"],
+        ["Commandes", m("steps:") + " avec " + m("run:"), m("script:") + " (une liste de commandes)"],
+        ["Fichiers à garder", m("actions/upload-artifact"), m("artifacts:") + " avec " + m("when: always")],
+        ["Résultats des tests", "Résumé de l'exécution", m("reports: junit:") + " : GitLab affiche chaque test dans l'onglet « Tests » du pipeline"],
+        ["Où voir", "Onglet <b>Actions</b>", "Menu <b>Build &gt; Pipelines</b>"],
+    ], [3.2 * cm, 5.6 * cm, 8.8 * cm])]))
+    s.append(Spacer(1, 3))
+    s.append(P("Sur GitLab.com, un compte récent peut devoir <b>vérifier son identité</b> avant d'utiliser les machines gratuites. "
+               "Si le pipeline reste bloqué avec un message à ce sujet, suis les instructions affichées par GitLab.", small))
+
+    s.append(P("6. Les badges du README", h))
+    s.append(code('''
+[![Tests](https://github.com/<compte>/diagnostic-can/actions/workflows/tests.yml/badge.svg)](…)
+[![pipeline](https://gitlab.com/<compte>/diagnostic-can/badges/main/pipeline.svg)](…)
+       image du badge (état de la dernière exécution) --^                 lien au clic --^
+'''))
+    s.append(Spacer(1, 3))
+    s.append(P("Chaque badge est une petite image fabriquée par GitHub ou GitLab, avec l'état de la dernière exécution. "
+               "C'est la première chose qu'un recruteur voit en ouvrant le dépôt : un badge vert prouve que le projet est testé.", small))
+
+    s.append(P("7. Exercice (10 minutes) : voir la CI attraper une erreur", h))
+    s.append(note(
+        "1. Crée une branche : " + m("git checkout -b test-ci") + ". Dans " + m("src/ecu_simulator.py") + ", remplace " + m("&gt;") + " par " + m("&gt;=") + " dans " + m("_check_overheat()") + ".<br/>"
+        "2. " + m("git commit -am \"Test CI : erreur volontaire\"") + " puis " + m("git push origin test-ci") + ".<br/>"
+        "3. Sur GitHub, onglet <b>Actions</b> : les 4 machines passent au rouge. Clique sur une exécution : le résumé montre REQ-04 en ÉCHEC.<br/>"
+        "4. Reviens sur main et supprime la branche : " + m("git checkout main") + ", " + m("git branch -D test-ci") + ", " + m("git push origin --delete test-ci") + ".<br/>"
+        "C'est exactement ce que fait une équipe automobile : aucune modification n'est acceptée si le banc de tests est rouge."))
+
+    build(out, "Fiche code : intégration continue", "Fiche code — intégration continue (GitHub Actions, GitLab CI)", s)
+
+
 if __name__ == "__main__":
     out_dir = Path(__file__).parent / "fiches"
     out_dir.mkdir(exist_ok=True)
@@ -904,4 +990,5 @@ if __name__ == "__main__":
     fiche_test_diag_tester(out_dir / "Fiche_test_diag_tester.pdf")
     fiche_test_requirements(out_dir / "Fiche_test_requirements.pdf")
     fiche_rapport_validation(out_dir / "Fiche_rapport_validation.pdf")
+    fiche_integration_continue(out_dir / "Fiche_integration_continue.pdf")
     print("Fiches générées dans", out_dir)

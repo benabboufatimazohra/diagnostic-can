@@ -1,0 +1,3 @@
+# Seulement pour régénérer les fiches PDF de docs/ : pip install -r requirements-docs.txt
+# (inutile pour lancer le code et les tests)
+reportlab>=4.0

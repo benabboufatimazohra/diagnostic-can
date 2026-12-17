@@ -2,6 +2,19 @@
 
 Chaque étape du projet est notée ici, de la plus récente à la plus ancienne.
 
+## 2026-12-17 : Intégration continue ✅
+
+- `.github/workflows/tests.yml` : GitHub Actions lance les 96 tests et le rapport de validation à chaque push, sur Linux et Windows, avec Python 3.12 et la dernière version stable. La matrice s'affiche dans le résumé, et le rapport HTML + JUnit XML est téléchargeable.
+- `.gitlab-ci.yml` : la même chose sur GitLab CI (Python 3.13), avec les résultats dans l'onglet « Tests ».
+- Les deux pipelines vérifient que `docs/traceability.md` est à jour (`git diff --exit-code`).
+- Badges GitHub et GitLab dans le README.
+- `reportlab` est déplacé dans `requirements-docs.txt` : les tests n'en ont pas besoin, l'installation de la CI est plus rapide.
+- Vérifié en local : installation neuve avec Python 3.14, 96 tests réussis, matrice à jour.
+- Fiche PDF de l'intégration continue.
+- Travail fait sur la branche `feature/ci`.
+
+**Prochaine étape :** la phase 2 (HIL), avec le câblage du bus CAN entre les deux ESP32 et le firmware de l'ECU.
+
 ## 2026-12-17 : Phase 1 terminée, 7/7 exigences validées ✅
 
 - `tests/test_requirements.py` : 17 tests de validation en « boîte noire » (seulement par le bus CAN et l'outil de diagnostic), chacun relié à une exigence par le marqueur `@pytest.mark.requirement("REQ-xx")`.

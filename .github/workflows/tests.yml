@@ -1,0 +1,57 @@
+# Intégration continue GitHub Actions : à chaque push et à chaque pull request,
+# GitHub lance tous les tests sur des machines neuves (Linux et Windows),
+# génère le rapport de validation et vérifie la matrice de traçabilité.
+# Résultats : onglet « Actions » du dépôt GitHub.
+
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:          # bouton « Run workflow » pour lancer à la main
+
+jobs:
+  tests:
+    name: Python ${{ matrix.python }} sur ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"         # accents et « °C » affichés correctement, même sous Windows
+    strategy:
+      fail-fast: false        # si une machine échoue, les autres continuent
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.12", "3.x"]   # 3.x = la dernière version stable de Python
+
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Python ${{ matrix.python }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+
+      - name: Installer les dépendances
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Lancer les 96 tests + rapport de validation
+        run: python -m pytest -v --rapport --junitxml=reports/junit.xml
+
+      - name: Vérifier que la matrice de traçabilité versionnée est à jour
+        if: always()
+        run: git diff --exit-code docs/traceability.md
+
+      - name: Afficher la matrice dans le résumé de l'exécution
+        if: always()
+        shell: bash
+        run: cat docs/traceability.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Conserver le rapport de test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapport-${{ matrix.os }}-python-${{ matrix.python }}
+          path: reports/

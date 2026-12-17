@@ -1,5 +1,8 @@
 # Simulateur de diagnostic OBD-II sur bus CAN, avec validation automatisée
 
+[![Tests](https://github.com/benabboufatimazohra/diagnostic-can/actions/workflows/tests.yml/badge.svg)](https://github.com/benabboufatimazohra/diagnostic-can/actions/workflows/tests.yml)
+[![pipeline GitLab](https://gitlab.com/benabboufatimazahra911/diagnostic-can/badges/main/pipeline.svg)](https://gitlab.com/benabboufatimazahra911/diagnostic-can/-/pipelines)
+
 > 🚧 **Projet en cours, pas encore terminé.** Phase 1 (simulation) : **terminée ✅, 7/7 exigences validées** · Phase 2 (matériel ESP32) : à venir, matériel commandé.
 > L'avancement est mis à jour à chaque étape (voir [Avancement](#avancement) et [CHANGELOG.md](CHANGELOG.md)).
 
@@ -68,6 +71,15 @@ python -m pytest --rapport
 - **[docs/traceability.md](docs/traceability.md)** : la matrice de traçabilité, exigence ↔ tests ↔ résultat (versionnée).
 - **`reports/rapport_exigences.html`** : le rapport de test détaillé, avec la date, l'environnement, la durée et les messages d'erreur (généré sur ta machine, non versionné).
 
+## Intégration continue
+
+À chaque `git push`, les 96 tests et le rapport de validation sont relancés automatiquement sur des machines neuves :
+
+- **GitHub Actions** ([.github/workflows/tests.yml](.github/workflows/tests.yml)) : Linux et Windows, Python 3.12 et dernière version stable (4 exécutions). Le résumé de chaque exécution affiche la matrice de traçabilité, et le rapport HTML + JUnit XML est téléchargeable.
+- **GitLab CI** ([.gitlab-ci.yml](.gitlab-ci.yml)) : Linux, Python 3.13. Chaque test apparaît dans l'onglet « Tests » du pipeline.
+
+Les deux vérifient aussi que la matrice versionnée `docs/traceability.md` est à jour.
+
 ## Matériel (phase 2)
 
 | Composant | Rôle |
@@ -102,9 +114,11 @@ Dans un terminal PowerShell ouvert dans le dossier du projet :
 ```powershell
 py -m venv .venv                   # crée un environnement Python isolé
 .venv\Scripts\Activate.ps1         # l'active : (.venv) apparaît dans le terminal
-pip install -r requirements.txt    # installe python-can, pytest et reportlab
+pip install -r requirements.txt    # installe python-can et pytest
 python -m pytest -v                # lance les tests
 ```
+
+Pour régénérer les fiches PDF, installe aussi `pip install -r requirements-docs.txt` (reportlab).
 
 Si PowerShell refuse l'activation, lance une fois `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
@@ -122,6 +136,7 @@ Chaque fichier de code a sa fiche PDF (1 à 2 pages), régénérée par `python 
 | `tests/test_diag_tester.py`, `tests/conftest.py` | [docs/fiches/Fiche_test_diag_tester.pdf](docs/fiches/Fiche_test_diag_tester.pdf) |
 | `tests/test_requirements.py`, `tests/requirements_catalog.py` | [docs/fiches/Fiche_test_requirements.pdf](docs/fiches/Fiche_test_requirements.pdf) |
 | `tests/requirement_report.py` | [docs/fiches/Fiche_rapport_validation.pdf](docs/fiches/Fiche_rapport_validation.pdf) |
+| `.github/workflows/tests.yml`, `.gitlab-ci.yml` | [docs/fiches/Fiche_integration_continue.pdf](docs/fiches/Fiche_integration_continue.pdf) |
 
 ## Démonstrations
 
@@ -140,6 +155,7 @@ python src/ecu_simulator.py          # l'ECU seul, interrogé par un mini testeu
 - [x] Phase 1 : ECU moteur simulé (`ecu_simulator.py`), 21 tests unitaires et d'intégration
 - [x] Phase 1 : outil de diagnostic (`diag_tester.py`), menu interactif et 13 tests
 - [x] Phase 1 : 17 tests de validation REQ-01 à REQ-07, rapport et matrice de traçabilité : **7/7 exigences validées**
+- [x] Intégration continue : tests automatiques sur GitHub Actions et GitLab CI à chaque push
 - [ ] **Phase 2 (HIL)** : câblage du bus CAN entre les deux ESP32
 - [ ] Phase 2 : firmware ECU moteur sur ESP32 n°1
 - [ ] Phase 2 : firmware outil de diagnostic sur ESP32 n°2 (passerelle USB ↔ CAN)
@@ -152,8 +168,11 @@ python src/ecu_simulator.py          # l'ECU seul, interrogé par un mini testeu
 diagnostic-can/
 ├── README.md
 ├── CHANGELOG.md                 journal d'avancement
-├── requirements.txt             dépendances Python
+├── requirements.txt             dépendances Python (code et tests)
+├── requirements-docs.txt        dépendance pour régénérer les PDF (reportlab)
 ├── pyproject.toml               configuration de pytest
+├── .gitlab-ci.yml               intégration continue GitLab
+├── .github/workflows/tests.yml  intégration continue GitHub Actions
 ├── src/
 │   ├── obd_protocol.py          protocole OBD-II : trames, formules, codes défauts
 │   ├── ecu_simulator.py         ECU moteur simulé sur bus CAN virtuel

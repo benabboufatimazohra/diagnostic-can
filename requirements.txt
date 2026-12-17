@@ -1,4 +1,3 @@
 # Dépendances du projet : pip install -r requirements.txt
 python-can>=4.4     # bus CAN (virtuel en phase 1, matériel en phase 2)
 pytest>=8.0         # tests automatisés
-reportlab>=4.0      # génération des fiches PDF de docs/

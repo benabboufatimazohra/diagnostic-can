@@ -1,0 +1,29 @@
+# Intégration continue GitLab CI : à chaque push, GitLab lance tous les tests
+# dans un conteneur Linux neuf, génère le rapport de validation et vérifie
+# la matrice de traçabilité.
+# Résultats : menu « Build > Pipelines » du projet GitLab.
+
+image: python:3.13
+
+variables:
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+
+cache:
+  paths:
+    - .cache/pip
+
+tests:
+  stage: test
+  script:
+    - python --version
+    - pip install -r requirements.txt
+    - python -m pytest -v --rapport --junitxml=reports/junit.xml
+    - git diff --exit-code docs/traceability.md   # la matrice versionnée est-elle à jour ?
+  artifacts:
+    when: always                     # garder le rapport même si un test échoue
+    paths:
+      - reports/
+      - docs/traceability.md
+    reports:
+      junit: reports/junit.xml       # GitLab affiche chaque test dans l'onglet « Tests »
+    expire_in: 30 days
