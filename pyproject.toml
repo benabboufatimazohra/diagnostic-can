@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+# pytest trouve les modules de src/ et les tests de tests/
+pythonpath = ["src"]
+testpaths = ["tests"]

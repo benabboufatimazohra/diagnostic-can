@@ -1,6 +1,6 @@
 # Simulateur de diagnostic OBD-II sur bus CAN, avec validation automatisée
 
-> 🚧 **Projet en cours, pas encore terminé.** Recherches et cahier des charges : faits ✅ · Matériel : commandé ✅ · Développement : à venir.
+> 🚧 **Projet en cours, pas encore terminé.** Recherches et cahier des charges : faits ✅ · Matériel : commandé ✅ · Développement : phase 1 en cours (protocole OBD-II ✅).
 > L'avancement est mis à jour à chaque étape (voir [Avancement](#avancement) et [CHANGELOG.md](CHANGELOG.md)).
 
 Ce projet reproduit le **diagnostic embarqué d'une voiture**. Un calculateur moteur (ECU) répond aux requêtes **OBD-II** d'un outil de diagnostic, comme la « valise » d'un garagiste, sur un **bus CAN**. Un **banc de tests automatisés** vérifie que l'ECU respecte son cahier des charges, comme le fait un ingénieur validation chez un constructeur ou un équipementier.
@@ -84,12 +84,34 @@ Le détail (concept, vocabulaire, normes) est dans la fiche projet : [docs/Fiche
 
 Python 3 · python-can · pytest · ESP32 (Arduino / ESP-IDF, driver TWAI) · Git
 
+## Installation et lancement des tests (Windows)
+
+Dans un terminal PowerShell ouvert dans le dossier du projet :
+
+```powershell
+py -m venv .venv                   # crée un environnement Python isolé
+.venv\Scripts\Activate.ps1         # l'active : (.venv) apparaît dans le terminal
+pip install -r requirements.txt    # installe python-can, pytest et reportlab
+python -m pytest -v                # lance les tests
+```
+
+Si PowerShell refuse l'activation, lance une fois `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
+## Fiches explicatives du code
+
+Chaque fichier de code a sa fiche PDF (1 à 2 pages), régénérée par `python docs/generer_fiches_code.py` :
+
+| Fichier | Fiche |
+|---|---|
+| `src/obd_protocol.py` | [docs/fiches/Fiche_obd_protocol.pdf](docs/fiches/Fiche_obd_protocol.pdf) |
+| `tests/test_obd_protocol.py` | [docs/fiches/Fiche_test_obd_protocol.pdf](docs/fiches/Fiche_test_obd_protocol.pdf) |
+
 ## Avancement
 
 - [x] Recherches sur le CAN, l'OBD-II et les normes automobiles
 - [x] Cahier des charges (7 exigences) et fiche projet
 - [x] Choix et commande du matériel
-- [ ] **Phase 1 (SIL)** : protocole OBD-II en Python (`obd_protocol.py`)
+- [x] **Phase 1 (SIL)** : protocole OBD-II en Python (`obd_protocol.py`), 45 tests unitaires
 - [ ] Phase 1 : ECU moteur simulé (`ecu_simulator.py`)
 - [ ] Phase 1 : outil de diagnostic (`diag_tester.py`)
 - [ ] Phase 1 : tests automatisés REQ-01 à REQ-07, rapport et matrice de traçabilité
@@ -105,9 +127,17 @@ Python 3 · python-can · pytest · ESP32 (Arduino / ESP-IDF, driver TWAI) · Gi
 diagnostic-can/
 ├── README.md
 ├── CHANGELOG.md                 journal d'avancement
+├── requirements.txt             dépendances Python
+├── pyproject.toml               configuration de pytest
+├── src/
+│   └── obd_protocol.py          protocole OBD-II : trames, formules, codes défauts
+├── tests/
+│   └── test_obd_protocol.py     tests unitaires du protocole (pytest)
 └── docs/
     ├── Fiche_Projet_Diagnostic_CAN.pdf
-    └── generer_fiche_pdf.py     régénère la fiche (reportlab)
+    ├── generer_fiche_pdf.py     régénère la fiche projet (reportlab)
+    ├── generer_fiches_code.py   régénère les fiches du code
+    └── fiches/                  une fiche PDF par fichier de code
 ```
 
-La structure s'enrichira au fil des étapes (`src/`, `tests/`, `firmware/`).
+La structure s'enrichira au fil des étapes (`ecu_simulator.py`, `diag_tester.py`, `firmware/`).
