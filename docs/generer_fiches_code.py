@@ -479,7 +479,9 @@ def test_pid_non_supporte_aucune_reponse_en_200_ms(bench):    # pytest fournit �
     s.append(Spacer(1, 3))
     s.append(P("• " + m("yield") + " coupe la fixture en deux : avant = <b>préparation</b> (setup), après = <b>rangement</b> (teardown).<br/>"
                "• " + m("uuid.uuid4()") + " génère un identifiant unique : chaque test a son propre bus, les tests ne se gênent pas.<br/>"
-               "• La fixture " + m("ecu") + " est plus simple : un ECU avec " + m("bus=None") + ", suffisant pour la logique seule.", small))
+               "• La fixture " + m("ecu") + " est plus simple : un ECU avec " + m("bus=None") + ", suffisant pour la logique seule.<br/>"
+               "• Depuis l'étape de l'outil de diagnostic, " + m("bench") + " est rangée dans " + m("tests/conftest.py")
+               + ", pour être partagée avec " + m("test_diag_tester.py") + ".", small))
 
     s.append(P("3. Ce que vérifient les 21 tests", h))
     s.append(table([
@@ -530,6 +532,190 @@ python -m pytest -v -k surchauffe                    # seulement ceux dont le no
     build(out, "Fiche code : test_ecu_simulator.py", "Fiche code — tests/test_ecu_simulator.py", s)
 
 
+# ======================================================================
+# Fiche 5 : src/diag_tester.py
+# ======================================================================
+def fiche_diag_tester(out):
+    s = []
+    s += [P("Fiche code : src/diag_tester.py", title),
+          P("L'outil de diagnostic : la « valise » du garagiste, en Python", sub),
+          Spacer(1, 4)]
+
+    s.append(P("1. À quoi sert ce fichier ?", h))
+    s.append(P(
+        "C'est l'<b>outil de diagnostic</b> : il envoie des requêtes OBD-II sur le bus CAN (ID " + m("0x7DF") + "), attend la "
+        "réponse de l'ECU (ID " + m("0x7E8") + ") et la transforme en valeurs lisibles : 50 km/h, 3000 tr/min, " + m("['P0217']")
+        + ". Il sert de deux façons : <b>à la main</b>, avec un menu dans le terminal, et <b>en automatique</b>, car le banc de "
+        "tests l'utilise pour vérifier les exigences. Il ne connaît que le bus : il ne sait pas si l'ECU en face est simulé "
+        "ou réel. C'est ce qui permettra de le réutiliser tel quel en phase 2."))
+
+    s.append(P("2. Le vrai problème : attendre LA bonne réponse", h))
+    s.append(P("Sur un vrai bus CAN, beaucoup de trames circulent : d'autres calculateurs, des réponses en retard, des trames "
+               "abîmées. L'outil ne peut pas prendre « la prochaine trame reçue ». La méthode " + m("request()") + " suit donc "
+               "4 étapes :"))
+    s.append(Spacer(1, 3))
+    s.append(table([
+        ["Étape", "Code", "Pourquoi"],
+        ["1. Vider", m("self._flush()"), "Jette les trames déjà reçues, pour ne pas lire une vieille réponse."],
+        ["2. Envoyer", m("self.bus.send(…)"), "Envoie la requête sur " + m("0x7DF") + " et démarre le chronomètre."],
+        ["3. Attendre", m("while (remaining := …) &gt; 0"), "Lit les trames jusqu'à la fin du délai (200 ms par défaut)."],
+        ["4. Trier", m("_is_answer(msg, service, pid)"), "Garde seulement la trame qui répond à <b>notre</b> requête, et ignore les autres."],
+    ], [2.2 * cm, 5.6 * cm, 9.8 * cm]))
+    s.append(Spacer(1, 3))
+    s.append(P("Les 5 contrôles de " + m("_is_answer()") + " : l'identifiant est " + m("0x7E8") + " ; il fait 11 bits, pas 29 ; "
+               "la trame est bien formée ; c'est une réponse au <b>même service</b> ; pour le service 01, au <b>même PID</b>. "
+               "Si un contrôle échoue, la trame est ignorée et l'outil continue d'attendre.", small))
+
+    s.append(P("3. Organisation du fichier", h))
+    s.append(table([
+        ["Partie", "Éléments", "Rôle"],
+        ["Erreur", m("NoResponseError"), "Exception levée quand l'ECU ne répond pas alors qu'on attendait une réponse."],
+        ["1. Requête", m("request()") + ", " + m("_flush()") + ", " + m("_is_answer()"), "Envoyer une requête et récupérer la bonne réponse (ou " + m("None") + ")."],
+        ["2. Lectures", m("read_speed()") + ", " + m("read_rpm()") + ", " + m("read_coolant_temp()") + ", "
+         + m("read_dtcs()") + ", " + m("clear_dtcs()"), "Une fonction simple par action du garagiste. Elles renvoient directement la valeur décodée."],
+        ["3. Programme", m("main()") + ", " + m("run_menu()") + ", " + m("run_demo()"), "Options de la ligne de commande, menu interactif, démonstration automatique."],
+    ], [2.4 * cm, 7.0 * cm, 8.2 * cm]))
+
+    s.append(P("4. Deux façons de dire « pas de réponse »", h))
+    s.append(table([
+        ["Méthode", "Pas de réponse →", "Pourquoi ce choix ?"],
+        [m("request()"), m("None"), "Le silence peut être <b>normal</b> : pour un PID non supporté, l'ECU doit se taire (REQ-07). Le test vérifie " + m("is None") + "."],
+        [m("read_speed()") + "…", m("NoResponseError"), "Ici, on <b>attend</b> une valeur. Renvoyer " + m("None") + " ferait planter le code plus loin, avec un message peu clair. L'exception dit tout de suite ce qui ne va pas."],
+    ], [3.2 * cm, 3.2 * cm, 11.2 * cm]))
+
+    s.append(KeepTogether([P("5. Utilisation en ligne de commande", h), code('''
+python src/diag_tester.py              # menu interactif, avec un ECU simulé sur le bus virtuel
+python src/diag_tester.py --demo       # scénario automatique
+python src/diag_tester.py --demo -v    # idem, en affichant chaque trame et son temps de réponse
+
+Vitesse : 50 km/h | Régime : 3000 tr/min | Température : 90 °C
+-- Le moteur chauffe à 115 °C --
+Température : 115 °C | Codes défauts : ['P0217'] | MIL : allumé
+-- Le garagiste répare, puis efface le défaut --
+Codes défauts : [] | MIL : éteint
+''')]))
+
+    s.append(P("6. Vers la phase 2 (vrai bus CAN)", h))
+    s.append(P("Les options " + m("--interface") + " et " + m("--channel") + " choisissent le bus python-can. Avec " + m("virtual")
+               + " (par défaut), le programme branche un ECU simulé sur le bus. Avec une autre interface, il n'y a pas d'ECU simulé : "
+               "l'outil parle au vrai bus. <b>Plan pour la phase 2 :</b> l'ESP32 n°2 jouera le rôle de passerelle USB ↔ CAN avec "
+               "le protocole texte <b>slcan</b> (Lawicel), que python-can sait déjà utiliser. La même commande "
+               + m("python src/diag_tester.py --interface slcan --channel COM5") + " interrogera alors le vrai ECU, sans changer "
+               "une ligne de " + m("DiagTester") + ". Le firmware de cette passerelle reste à écrire."))
+
+    s.append(KeepTogether([P("7. Notions Python utilisées", h), table([
+        ["Notion", "Où ?", "Explication"],
+        [m("while (x := …) &gt; 0"), m("request()"), "L'<b>opérateur morse</b> " + m(":=") + " calcule une valeur, la range dans " + m("remaining") + " et la compare, en une seule ligne."],
+        [m("@staticmethod"), m("_is_answer()"), "Méthode qui n'utilise pas " + m("self") + " : elle ne dépend que de ses paramètres."],
+        [m("argparse"), m("main()"), "Lit les options de la ligne de commande et génère l'aide : " + m("python src/diag_tester.py -h") + "."],
+        [m("dict") + " de " + m("lambda"), m("run_menu()"), "Une <b>table de dispatch</b> : chaque choix (« 1 », « 2 »…) est associé à une petite fonction. Pas de longue suite de " + m("if/elif") + "."],
+        [m("ask=input"), m("run_menu()") + ", " + m("main()"), "La fonction qui lit le clavier est un <b>paramètre</b>. Les tests la remplacent par une liste de réponses : c'est l'<b>injection de dépendance</b>."],
+        [m("f\"{x:g}\""), "affichage", "Format « général » : 50.0 s'affiche « 50 », et 4500.5 s'affiche « 4500.5 »."],
+        [m("import") + " dans une fonction", m("main()"), m("ecu_simulator") + " est importé seulement si on utilise le bus virtuel. Sur un vrai bus, il n'est pas chargé."],
+    ], [3.6 * cm, 3.2 * cm, 10.8 * cm])]))
+
+    s.append(P("8. Limites (évolutions possibles)", h))
+    s.append(P("• Un seul ECU écouté (" + m("0x7E8") + "). Une vraie voiture peut répondre avec plusieurs calculateurs (" + m("0x7E8")
+               + " à " + m("0x7EF") + ").<br/>"
+               "• Réponses en trame unique seulement (comme " + m("obd_protocol.py") + ") : pas de lecture du numéro VIN (service 09), "
+               "qui demande plusieurs trames.", small))
+
+    build(out, "Fiche code : diag_tester.py", "Fiche code — src/diag_tester.py", s)
+
+
+# ======================================================================
+# Fiche 6 : tests/test_diag_tester.py et tests/conftest.py
+# ======================================================================
+def fiche_test_diag_tester(out):
+    s = []
+    s += [P("Fiche code : tests/test_diag_tester.py et tests/conftest.py", title),
+          P("Tester l'outil de diagnostic : face à l'ECU, face à un faux bus, et en ligne de commande", sub),
+          Spacer(1, 4)]
+
+    s.append(P("1. À quoi servent ces fichiers ?", h))
+    s.append(P(m("test_diag_tester.py") + " contient 13 tests de l'outil de diagnostic, rangés en trois groupes. "
+               + m("conftest.py") + " contient les <b>fixtures partagées</b> : le banc de test (ECU + bus) sert maintenant à "
+               "deux fichiers de tests, on l'écrit donc une seule fois."))
+    s.append(Spacer(1, 3))
+    s.append(table([
+        ["Groupe", "Tests", "Ce qui est vérifié", "Exigences"],
+        ["A. Face à l'ECU simulé", "7", "Lecture des 3 valeurs ; valeurs qui suivent le moteur (130 km/h, 4500,5 tr/min, −10 °C) ; temps de "
+         "réponse &lt; 100 ms ; lecture puis effacement de P0217 ; silence de 200 ms pour le PID 0x42 ; " + m("NoResponseError")
+         + " pour un PID inconnu, et quand aucun ECU n'est branché.", "REQ-01 à 07"],
+        ["B. Face à un faux bus", "4", "La requête part bien sur 0x7DF ; l'outil trie 6 trames et garde la bonne ; il renvoie " + m("None")
+         + " s'il n'y a que de mauvaises trames ; il vide une vieille réponse avant d'envoyer.", "—"],
+        ["C. Ligne de commande", "2", "La démo et le menu (avec des choix simulés) affichent les bons résultats.", "—"],
+    ], [3.4 * cm, 1.2 * cm, 10.6 * cm, 2.4 * cm]))
+
+    s.append(P("2. conftest.py : des fixtures qui s'enchaînent", h))
+    s.append(code('''
+# tests/conftest.py  (lu automatiquement par pytest, pas besoin de l'importer)
+@pytest.fixture
+def bench():                      # ECU simulé + bus du testeur, sur un canal virtuel unique
+    ...
+    yield engine, tester_bus
+    ...                           # rangement : arrêt de l'ECU, fermeture des bus
+
+@pytest.fixture
+def diag(bench):                  # une fixture peut utiliser une autre fixture
+    engine, tester_bus = bench
+    return engine, DiagTester(tester_bus)
+
+# tests/test_diag_tester.py
+def test_lecture_des_trois_valeurs(diag):      # pytest prépare bench, puis diag
+    ecu, tester = diag
+    assert tester.read_speed() == 50
+'''))
+
+    s.append(P("3. Le faux bus (FakeBus) : un « bouchon » de test", h))
+    s.append(P("Avec le vrai ECU simulé, impossible de tester une situation comme « une trame d'un autre calculateur arrive juste "
+               "avant la bonne réponse ». On crée donc un <b>faux bus</b> qui renvoie des trames choisies à l'avance. En test logiciel, "
+               "ça s'appelle un <b>bouchon</b> (<i>stub</i>), une sorte de <b>doublure de test</b> (<i>test double</i>). "
+               + m("DiagTester") + " utilise seulement " + m("send()") + " et " + m("recv()") + " : un objet qui a ces deux méthodes "
+               "lui suffit, même s'il n'hérite pas de " + m("can.BusABC") + ". C'est le <b>duck typing</b> de Python : "
+               "« si ça marche comme un bus, c'est un bus »."))
+
+    s.append(KeepTogether([P("4. Un test décortiqué : le tri des trames", h), code('''
+def test_ignore_les_trames_qui_ne_repondent_pas_a_la_requete():
+    bus = FakeBus([
+        msg(0x123, "03 41 0D 63 55 55 55 55"),                  # mauvais identifiant
+        msg(0x7E8, "03 41 0D 63 55 55 55 55", extended=True),   # identifiant 29 bits
+        msg(0x7E8, "00 00 00 00 00 00 00 00"),                  # trame invalide
+        msg(0x7E8, "04 41 0C 2E E0 55 55 55"),                  # réponse à un autre PID
+        msg(0x7E8, "02 43 00 55 55 55 55 55"),                  # réponse à un autre service
+        msg(0x7E8, "03 41 0D 32 55 55 55 55"),                  # LA bonne réponse : 50 km/h
+    ])
+    assert DiagTester(bus).read_speed() == 50
+'''), Spacer(1, 3),
+        P("Chaque mauvaise trame correspond à un des 5 contrôles de " + m("_is_answer()") + ". Les mauvaises trames annoncent "
+          "99 km/h (" + m("0x63") + ") : si l'outil en gardait une par erreur, le test échouerait avec « 99 != 50 ».", small)]))
+
+    s.append(P("5. Tester un programme interactif", h))
+    s.append(code('''
+def test_menu(capsys):
+    choices = iter(["1", "6", "4", "5", "4", "x", "q"])          # ce que « taperait » l'utilisateur
+    diag_tester.main(["--channel", "test-menu"], ask=lambda prompt: next(choices))
+    output = capsys.readouterr().out                             # tout ce qui a été affiché
+    assert "Codes défauts: ['P0217']" in output
+'''))
+    s.append(Spacer(1, 3))
+    s.append(P("• " + m("ask=…") + " remplace " + m("input()") + " : au lieu d'attendre le clavier, le menu reçoit les choix de la liste.<br/>"
+               "• " + m("capsys") + " est une fixture fournie par pytest : elle capture ce que le programme affiche avec " + m("print()") + ".<br/>"
+               "• " + m("main([\"--demo\", …])") + " : on donne les options comme une liste, sans passer par le terminal.", small))
+
+    s.append(KeepTogether([P("6. Lancer les tests et exercice", h), code('''
+python -m pytest -v                              # tout le projet : 79 tests
+python -m pytest -v tests/test_diag_tester.py    # l'outil de diagnostic : 13 tests
+'''), Spacer(1, 4), note(
+        "<b>Exercice (5 minutes)</b><br/>"
+        "1. Dans " + m("src/diag_tester.py") + ", méthode " + m("_is_answer()") + ", supprime les 2 lignes qui vérifient le PID "
+        "(" + m("if service == obd.SERVICE_CURRENT_DATA and …") + " et le " + m("return False") + " qui suit).<br/>"
+        "2. Lance " + m("python -m pytest -v -k ignore") + " : le test échoue, l'outil a pris le régime moteur pour la vitesse.<br/>"
+        "3. Annule avec " + m("git checkout -- src/diag_tester.py") + " et relance : <b>PASSED</b>.")]))
+
+    build(out, "Fiche code : test_diag_tester.py", "Fiche code — tests/test_diag_tester.py", s)
+
+
 if __name__ == "__main__":
     out_dir = Path(__file__).parent / "fiches"
     out_dir.mkdir(exist_ok=True)
@@ -537,4 +723,6 @@ if __name__ == "__main__":
     fiche_test_obd_protocol(out_dir / "Fiche_test_obd_protocol.pdf")
     fiche_ecu_simulator(out_dir / "Fiche_ecu_simulator.pdf")
     fiche_test_ecu_simulator(out_dir / "Fiche_test_ecu_simulator.pdf")
+    fiche_diag_tester(out_dir / "Fiche_diag_tester.pdf")
+    fiche_test_diag_tester(out_dir / "Fiche_test_diag_tester.pdf")
     print("Fiches générées dans", out_dir)

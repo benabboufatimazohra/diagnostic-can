@@ -10,7 +10,6 @@ Lancer :  python -m pytest -v tests/test_ecu_simulator.py
 """
 
 import time
-import uuid
 
 import can
 import pytest
@@ -24,32 +23,15 @@ def frame(hex_string: str) -> bytes:
 
 
 # ---------------------------------------------------------------------------
-# Fixtures : ce que pytest prépare avant chaque test (et range après)
+# Fixtures : ce que pytest prépare avant chaque test (et range après).
+# La fixture « bench » (ECU + bus du testeur) est dans tests/conftest.py,
+# car elle sert aussi aux tests de l'outil de diagnostic.
 # ---------------------------------------------------------------------------
 
 @pytest.fixture
 def ecu():
     """Un ECU sans bus (bus=None) : suffisant pour tester handle_request()."""
     return EngineEcu(bus=None, speed_kmh=50, rpm=3000, coolant_temp_c=90)
-
-
-@pytest.fixture
-def bench():
-    """Un mini banc de test : un ECU et un testeur sur le même bus virtuel.
-
-    Chaque test reçoit un canal au nom unique, pour que les tests ne se
-    mélangent pas. Le code après « yield » s'exécute à la fin du test,
-    même si le test a échoué : on arrête l'ECU et on ferme les bus.
-    """
-    channel = f"test-{uuid.uuid4()}"
-    ecu_bus = can.Bus(interface="virtual", channel=channel)
-    tester_bus = can.Bus(interface="virtual", channel=channel)
-    engine = EngineEcu(ecu_bus, speed_kmh=50, rpm=3000, coolant_temp_c=90)
-    engine.start()
-    yield engine, tester_bus
-    engine.stop()
-    ecu_bus.shutdown()
-    tester_bus.shutdown()
 
 
 def send(tester_bus, data, arbitration_id=obd.FUNCTIONAL_REQUEST_ID):

@@ -1,6 +1,6 @@
 # Simulateur de diagnostic OBD-II sur bus CAN, avec validation automatisée
 
-> 🚧 **Projet en cours, pas encore terminé.** Recherches et cahier des charges : faits ✅ · Matériel : commandé ✅ · Développement : phase 1 en cours (protocole OBD-II ✅, ECU simulé ✅).
+> 🚧 **Projet en cours, pas encore terminé.** Recherches et cahier des charges : faits ✅ · Matériel : commandé ✅ · Développement : phase 1 en cours (protocole OBD-II ✅, ECU simulé ✅, outil de diagnostic ✅).
 > L'avancement est mis à jour à chaque étape (voir [Avancement](#avancement) et [CHANGELOG.md](CHANGELOG.md)).
 
 Ce projet reproduit le **diagnostic embarqué d'une voiture**. Un calculateur moteur (ECU) répond aux requêtes **OBD-II** d'un outil de diagnostic, comme la « valise » d'un garagiste, sur un **bus CAN**. Un **banc de tests automatisés** vérifie que l'ECU respecte son cahier des charges, comme le fait un ingénieur validation chez un constructeur ou un équipementier.
@@ -107,8 +107,16 @@ Chaque fichier de code a sa fiche PDF (1 à 2 pages), régénérée par `python 
 | `tests/test_obd_protocol.py` | [docs/fiches/Fiche_test_obd_protocol.pdf](docs/fiches/Fiche_test_obd_protocol.pdf) |
 | `src/ecu_simulator.py` | [docs/fiches/Fiche_ecu_simulator.pdf](docs/fiches/Fiche_ecu_simulator.pdf) |
 | `tests/test_ecu_simulator.py` | [docs/fiches/Fiche_test_ecu_simulator.pdf](docs/fiches/Fiche_test_ecu_simulator.pdf) |
+| `src/diag_tester.py` | [docs/fiches/Fiche_diag_tester.pdf](docs/fiches/Fiche_diag_tester.pdf) |
+| `tests/test_diag_tester.py`, `tests/conftest.py` | [docs/fiches/Fiche_test_diag_tester.pdf](docs/fiches/Fiche_test_diag_tester.pdf) |
 
-Démonstration de l'ECU simulé (un ECU et un testeur sur un bus CAN virtuel) : `python src/ecu_simulator.py`
+## Démonstrations
+
+```powershell
+python src/diag_tester.py            # outil de diagnostic : menu interactif, avec un ECU simulé
+python src/diag_tester.py --demo -v  # scénario automatique, en affichant chaque trame
+python src/ecu_simulator.py          # l'ECU seul, interrogé par un mini testeur
+```
 
 ## Avancement
 
@@ -117,7 +125,7 @@ Démonstration de l'ECU simulé (un ECU et un testeur sur un bus CAN virtuel) : 
 - [x] Choix et commande du matériel
 - [x] **Phase 1 (SIL)** : protocole OBD-II en Python (`obd_protocol.py`), 45 tests unitaires
 - [x] Phase 1 : ECU moteur simulé (`ecu_simulator.py`), 21 tests unitaires et d'intégration
-- [ ] Phase 1 : outil de diagnostic (`diag_tester.py`)
+- [x] Phase 1 : outil de diagnostic (`diag_tester.py`), menu interactif et 13 tests
 - [ ] Phase 1 : tests automatisés REQ-01 à REQ-07, rapport et matrice de traçabilité
 - [ ] **Phase 2 (HIL)** : câblage du bus CAN entre les deux ESP32
 - [ ] Phase 2 : firmware ECU moteur sur ESP32 n°1
@@ -135,10 +143,13 @@ diagnostic-can/
 ├── pyproject.toml               configuration de pytest
 ├── src/
 │   ├── obd_protocol.py          protocole OBD-II : trames, formules, codes défauts
-│   └── ecu_simulator.py         ECU moteur simulé sur bus CAN virtuel
+│   ├── ecu_simulator.py         ECU moteur simulé sur bus CAN virtuel
+│   └── diag_tester.py           outil de diagnostic (menu, démo, utilisé par les tests)
 ├── tests/
+│   ├── conftest.py              fixtures partagées (banc ECU + bus virtuel)
 │   ├── test_obd_protocol.py     tests unitaires du protocole (pytest)
-│   └── test_ecu_simulator.py    tests de l'ECU, avec et sans bus CAN
+│   ├── test_ecu_simulator.py    tests de l'ECU, avec et sans bus CAN
+│   └── test_diag_tester.py      tests de l'outil de diagnostic
 └── docs/
     ├── Fiche_Projet_Diagnostic_CAN.pdf
     ├── generer_fiche_pdf.py     régénère la fiche projet (reportlab)
@@ -146,4 +157,4 @@ diagnostic-can/
     └── fiches/                  une fiche PDF par fichier de code
 ```
 
-La structure s'enrichira au fil des étapes (`diag_tester.py`, `firmware/`).
+La structure s'enrichira au fil des étapes (`tests/test_requirements.py`, `firmware/`).

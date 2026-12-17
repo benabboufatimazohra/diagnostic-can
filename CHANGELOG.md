@@ -2,6 +2,18 @@
 
 Chaque étape du projet est notée ici, de la plus récente à la plus ancienne.
 
+## 2026-12-17 : Phase 1, outil de diagnostic ✅
+
+- `src/diag_tester.py` : classe `DiagTester`. Elle envoie une requête, attend jusqu'à 200 ms et garde seulement la trame qui répond à cette requête (bon ID, bon service, bon PID). Elle mesure aussi le temps de réponse.
+- Fonctions `read_speed()`, `read_rpm()`, `read_coolant_temp()`, `read_dtcs()`, `clear_dtcs()`, et l'erreur `NoResponseError` quand l'ECU ne répond pas.
+- Ligne de commande : menu interactif, `--demo`, `-v`, et `--interface` / `--channel` pour brancher un vrai bus CAN en phase 2.
+- `tests/test_diag_tester.py` : 13 tests, dont un faux bus (`FakeBus`) pour vérifier le tri des trames. Au total : 79 tests réussis.
+- `tests/conftest.py` : fixture `bench` partagée entre les tests de l'ECU et ceux de l'outil.
+- Fiches PDF de l'outil et de ses tests.
+- Travail fait sur la branche `feature/diag-tester`.
+
+**Prochaine étape :** les tests d'exigences REQ-01 à REQ-07, avec le rapport de test et la matrice de traçabilité.
+
 ## 2026-12-17 : Phase 1, ECU moteur simulé ✅
 
 - `src/ecu_simulator.py` : classe `EngineEcu`, qui écoute le bus CAN virtuel (python-can, `can.Notifier`) et répond aux services 01, 03 et 04.
